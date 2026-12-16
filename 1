@@ -1,0 +1,364 @@
+const PAGE_HTML = String.raw`<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>邮箱验证码查询</title>
+<style>
+:root{--purple:#7a3cff;--text:#1f2430;--muted:#7b8194;--ok:#0a7a0a;--err:#c62828;--line:#ece9f7}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:18px;background:radial-gradient(1200px 600px at 10% 0%,#eae2ff 0%,#f7f5ff 40%,#f2f6ff 100%);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--text)}
+.wrap{width:100%;max-width:560px}
+.card{background:#fff;border-radius:20px;padding:24px;box-shadow:0 12px 40px rgba(75,50,150,.14);border:1px solid #fff}
+h1{font-size:22px;margin:0 0 6px}
+.hint{margin:0 0 16px;color:var(--muted);font-size:13px;line-height:1.6}
+label{display:block;font-size:13px;color:#4b5060;margin:12px 0 6px}
+input{width:100%;height:44px;border:1px solid #ded9f3;border-radius:12px;padding:0 12px;font-size:15px;outline:none;background:#fbfaff}
+input:focus{border-color:var(--purple);box-shadow:0 0 0 3px rgba(122,60,255,.12)}
+.pw-row{display:flex;gap:8px}
+.pw-row input{flex:1}
+button{cursor:pointer;border:none;border-radius:12px;font-size:14px;height:42px;padding:0 14px;font-family:inherit}
+.primary{background:linear-gradient(135deg,#8a4bff,#5b2be0);color:#fff;font-weight:600;flex:1}
+.primary:disabled{opacity:.55;cursor:default}
+.ghost{background:#f2eeff;color:#4a2bb5}
+.ghost:hover{background:#e9e2ff}
+.ghost.active{background:#5b2be0;color:#fff}
+.row{display:flex;gap:8px;margin-top:16px}
+.code-box{margin-top:18px;border:1px dashed #d6ccff;background:#faf7ff;border-radius:16px;padding:16px;text-align:center}
+.code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-weight:800;font-size:56px;letter-spacing:10px;color:var(--purple);line-height:1.2;margin:8px 0 4px;user-select:all;word-break:break-all}
+.meta{color:#6f7485;font-size:12px;word-break:break-word;min-height:16px}
+.small{height:32px;font-size:12px;padding:0 10px;margin-top:8px}
+.status{margin-top:12px;font-size:13px;color:var(--muted);min-height:18px;word-break:break-word}
+.status.err{color:var(--err)}
+.status.ok{color:var(--ok)}
+.list-head{margin-top:16px;font-size:13px;color:#4b5060;font-weight:600}
+.list{margin-top:8px;display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto}
+.item{display:flex;gap:10px;align-items:flex-start;background:#faf9ff;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.badge{font-family:ui-monospace,Consolas,monospace;font-weight:700;font-size:16px;color:#3b1f99;background:#e9e2ff;border-radius:8px;padding:4px 8px;flex:none;letter-spacing:1px}
+.ibody{min-width:0;flex:1}
+.isub{font-size:13px;color:#2b2f3a;word-break:break-word}
+.imeta{font-size:12px;color:#8a8fa1;margin-top:3px;word-break:break-word}
+.empty{color:#9aa0b1;font-size:13px;padding:8px 2px}
+.foot{margin:16px 0 0;font-size:12px;color:#9aa0b1;line-height:1.6}
+@media (max-width:420px){.code{font-size:44px;letter-spacing:6px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>邮箱验证码查询</h1>
+    <p class="hint">输入注册邮箱和密码（与账号密码相同），自动读取最近收到的验证码。密码只用于登录邮箱，不会保存。</p>
+    <form id="form">
+      <label for="email">邮箱地址</label>
+      <input id="email" type="email" autocomplete="username" placeholder="xxxx@x663.xyz" required>
+      <label for="password">密码</label>
+      <div class="pw-row">
+        <input id="password" type="password" autocomplete="current-password" placeholder="邮箱/账号密码" required>
+        <button type="button" id="togglePw" class="ghost">显示</button>
+      </div>
+      <div class="row">
+        <button type="submit" id="queryBtn" class="primary">查询验证码</button>
+        <button type="button" id="autoBtn" class="ghost">自动刷新</button>
+      </div>
+    </form>
+
+    <div class="code-box">
+      <div class="muted">最新验证码</div>
+      <div id="code" class="code">——</div>
+      <div id="meta" class="meta"></div>
+      <button type="button" id="copyBtn" class="ghost small">复制验证码</button>
+    </div>
+
+    <div id="status" class="status">就绪</div>
+    <div class="list-head">最近含验证码的邮件</div>
+    <div id="list" class="list"><div class="empty">暂无</div></div>
+    <p class="foot">仅支持 @x663.xyz 邮箱。如页面打开慢或查询失败，请检查当前网络。</p>
+  </div>
+</div>
+<script>
+(function () {
+  "use strict";
+  const $ = function (id) { return document.getElementById(id); };
+  const els = {
+    form: $("form"), email: $("email"), password: $("password"), togglePw: $("togglePw"),
+    queryBtn: $("queryBtn"), autoBtn: $("autoBtn"), copyBtn: $("copyBtn"),
+    code: $("code"), meta: $("meta"), status: $("status"), list: $("list")
+  };
+
+  let state = { email: "", password: "", auto: false };
+  let busy = false;
+  let lastCode = "";
+  let autoTimer = null;
+
+  function setStatus(msg, cls) {
+    els.status.textContent = msg || "";
+    els.status.className = "status" + (cls ? " " + cls : "");
+  }
+
+  function renderResult(j) {
+    const codes = j.codes || [];
+    lastCode = codes.length ? codes[0].code : "";
+    els.code.textContent = lastCode || "——";
+    els.meta.textContent = codes.length
+      ? ((codes[0].time || "") + " · " + (codes[0].from || "") + " · " + (codes[0].subject || ""))
+      : "";
+    els.list.textContent = "";
+    if (!codes.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "暂未发现含验证码的邮件";
+      els.list.appendChild(empty);
+    }
+    codes.slice(0, 10).forEach(function (c) {
+      const item = document.createElement("div"); item.className = "item";
+      const badge = document.createElement("div"); badge.className = "badge"; badge.textContent = c.code;
+      const body = document.createElement("div"); body.className = "ibody";
+      const sub = document.createElement("div"); sub.className = "isub"; sub.textContent = c.subject || "(无主题)";
+      const meta = document.createElement("div"); meta.className = "imeta"; meta.textContent = (c.time || "") + " · " + (c.from || "");
+      body.appendChild(sub); body.appendChild(meta);
+      item.appendChild(badge); item.appendChild(body);
+      els.list.appendChild(item);
+    });
+    setStatus(
+      "已登录 " + (j.email || state.email) + " · 共 " + (j.total || 0) + " 封邮件 · " +
+      (codes.length ? ("找到 " + codes.length + " 个验证码") : "暂未发现验证码"),
+      codes.length ? "ok" : ""
+    );
+  }
+
+  function stopAuto() {
+    state.auto = false;
+    if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+    els.autoBtn.textContent = "自动刷新";
+    els.autoBtn.classList.remove("active");
+  }
+
+  function scheduleAuto() {
+    if (autoTimer) clearTimeout(autoTimer);
+    autoTimer = setTimeout(async function () {
+      autoTimer = null;
+      if (!state.auto) return;
+      await doQuery();
+      if (state.auto) scheduleAuto();
+    }, 5000);
+  }
+
+  async function doQuery() {
+    if (busy) return;
+    const email = els.email.value.trim();
+    const pw = els.password.value;
+    if (!email || email.indexOf("@") < 0) { setStatus("请输入正确的邮箱地址", "err"); return; }
+    if (!pw) { setStatus("请输入密码", "err"); return; }
+    if (email !== state.email || pw !== state.password) {
+      state.email = email;
+      state.password = pw;
+      lastCode = "";
+      els.code.textContent = "——";
+      els.meta.textContent = "";
+    }
+    busy = true;
+    els.queryBtn.disabled = true;
+    setStatus("正在查询...");
+    try {
+      let r;
+      try {
+        r = await fetch("/api/lookup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: state.email, password: state.password })
+        });
+      } catch (e) {
+        throw new Error("连接服务器失败，请检查网络");
+      }
+      let j;
+      try { j = await r.json(); } catch (e) { throw new Error("服务响应异常 (HTTP " + r.status + ")"); }
+      if (!j || !j.ok) throw new Error((j && j.error) || "查询失败");
+      renderResult(j);
+    } catch (e) {
+      const msg = (e && e.message) ? e.message : String(e);
+      setStatus(msg, "err");
+      if (msg.indexOf("登录失败") >= 0) stopAuto();
+    } finally {
+      busy = false;
+      els.queryBtn.disabled = false;
+    }
+  }
+
+  els.form.addEventListener("submit", function (e) { e.preventDefault(); doQuery(); });
+  els.autoBtn.addEventListener("click", function () {
+    if (state.auto) { stopAuto(); setStatus("已停止自动刷新"); return; }
+    state.auto = true;
+    els.autoBtn.textContent = "停止自动刷新";
+    els.autoBtn.classList.add("active");
+    doQuery().then(function () { if (state.auto) scheduleAuto(); });
+  });
+  els.togglePw.addEventListener("click", function () {
+    const show = els.password.type === "password";
+    els.password.type = show ? "text" : "password";
+    els.togglePw.textContent = show ? "隐藏" : "显示";
+  });
+  els.copyBtn.addEventListener("click", async function () {
+    if (!lastCode) { setStatus("当前没有可复制的验证码", "err"); return; }
+    try {
+      await navigator.clipboard.writeText(lastCode);
+      setStatus("已复制验证码 " + lastCode, "ok");
+    } catch (e) {
+      window.prompt("请手动复制验证码", lastCode);
+    }
+  });
+  els.email.focus();
+})();
+</script>
+</body>
+</html>
+`;
+
+const MAIL_BASE = "https://mail.x663.xyz";
+const EMAIL_DOMAIN = "@x663.xyz";
+const KEYWORD_PATTERNS = [
+  /(?:verification\s+code|one[-\s]?time\s+(?:code|password)|your\s+code|code\s+is|confirm\s+your\s+email)[^\d]{0,60}(\d{6})(?!\d)/i,
+  /(?:^|\D)(\d{6})(?!\d)[^\d]{0,40}(?:is\s+your\s+(?:twitch\s+)?(?:verification\s+)?code|verification\s+code)/i,
+  /(?:验证码|校验码|确认码)[^\d]{0,20}(\d{6})(?!\d)/,
+  /(?:^|\D)(\d{6})(?!\d)[^\d]{0,20}(?:验证码|校验码|确认码)/
+];
+const CODE_RE = /(?:^|\D)(\d{6})(?!\d)/;
+
+function jsonResponse(obj, status) {
+  return new Response(JSON.stringify(obj), {
+    status: status || 200,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store"
+    }
+  });
+}
+
+function stripHtml(html) {
+  return String(html || "")
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractCode(text) {
+  for (const re of KEYWORD_PATTERNS) {
+    const m = re.exec(text);
+    if (m) return m[1];
+  }
+  const m = CODE_RE.exec(text);
+  return m ? m[1] : null;
+}
+
+function extractCodes(items) {
+  const sorted = (items || []).slice().sort(function (a, b) {
+    return (Number(b.emailId) || 0) - (Number(a.emailId) || 0);
+  });
+  const out = [];
+  const seen = new Set();
+  for (const it of sorted) {
+    const subject = it.subject || "";
+    let text = it.text || "";
+    if (!text && it.content) text = stripHtml(it.content);
+    let code = extractCode(text + "\n" + subject);
+    const raw = (it.code || "").trim();
+    if (!code && /^\d{6}$/.test(raw)) code = raw;
+    if (!code) continue;
+    const key = (it.emailId || "") + "|" + code;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      code: code,
+      subject: subject,
+      from: it.sendEmail || it.name || "",
+      time: it.createTime || ""
+    });
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+async function handleLookup(request) {
+  let body;
+  try {
+    body = await request.json();
+  } catch (e) {
+    return jsonResponse({ ok: false, error: "请求格式错误" }, 400);
+  }
+  const email = String((body && body.email) || "").trim();
+  const password = String((body && body.password) || "");
+  if (!email || email.indexOf("@") < 0 || !password) {
+    return jsonResponse({ ok: false, error: "请输入邮箱地址和密码" }, 400);
+  }
+  if (!email.toLowerCase().endsWith(EMAIL_DOMAIN)) {
+    return jsonResponse({ ok: false, error: "只支持 @" + EMAIL_DOMAIN.slice(1) + " 邮箱" }, 200);
+  }
+  if (email.length > 200 || password.length > 200) {
+    return jsonResponse({ ok: false, error: "输入过长" }, 400);
+  }
+
+  try {
+    const lr = await fetch(MAIL_BASE + "/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "accept-language": "zh-CN" },
+      body: JSON.stringify({ email: email, password: password })
+    });
+    const lj = await lr.json();
+    if (!lj || lj.code !== 200) {
+      return jsonResponse({ ok: false, error: "登录失败：" + ((lj && lj.message) || "账号或密码不对") }, 200);
+    }
+    const token = lj.data && lj.data.token;
+    if (!token) return jsonResponse({ ok: false, error: "登录失败：未返回令牌" }, 200);
+    const auth = { "Authorization": token, "accept-language": "zh-CN" };
+
+    const ir = await fetch(MAIL_BASE + "/api/my/loginUserInfo", { headers: auth });
+    const ij = await ir.json();
+    if (!ij || ij.code !== 200) {
+      return jsonResponse({ ok: false, error: "接口错误：" + ((ij && ij.message) || "未知错误") }, 200);
+    }
+    const acct = (ij.data && ij.data.account) || {};
+    if (!acct.accountId) return jsonResponse({ ok: false, error: "该账号没有可用邮箱" }, 200);
+
+    const url = MAIL_BASE + "/api/email/list?accountId=" + encodeURIComponent(acct.accountId) + "&size=50&full=1&type=0";
+    const er = await fetch(url, { headers: auth });
+    const ej = await er.json();
+    if (!ej || ej.code !== 200) {
+      return jsonResponse({ ok: false, error: "接口错误：" + ((ej && ej.message) || "未知错误") }, 200);
+    }
+    const list = (ej.data && ej.data.list) || [];
+    const codes = extractCodes(list);
+    return jsonResponse({
+      ok: true,
+      email: acct.email || email,
+      total: (ej.data && ej.data.total) || 0,
+      codes: codes
+    });
+  } catch (e) {
+    return jsonResponse({ ok: false, error: "连接邮箱服务失败：" + (e && e.message ? e.message : String(e)) }, 200);
+  }
+}
+
+export default {
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === "/api/lookup") {
+      if (request.method !== "POST") {
+        return jsonResponse({ ok: false, error: "Method Not Allowed" }, 405);
+      }
+      return handleLookup(request);
+    }
+    if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
+      return new Response(PAGE_HTML, {
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+          "referrer-policy": "no-referrer",
+          "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'"
+        }
+      });
+    }
+    return new Response("Not Found", { status: 404 });
+  }
+};
